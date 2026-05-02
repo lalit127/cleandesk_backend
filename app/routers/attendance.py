@@ -3,11 +3,12 @@ routers/attendance.py
 ---------------------
 All attendance-related endpoints:
 
-  POST /attendance/checkin          — Employee checks in with GPS coordinates
-  POST /attendance/checkout         — Employee checks out with GPS coordinates
-  GET  /attendance/today/:userId    — Today's attendance record for one user
-  GET  /attendance/history/:userId  — Paginated attendance history for one user
-  GET  /attendance/team             — Manager view: all employees' attendance today
+  POST   /attendance/checkin          — Employee checks in with GPS coordinates
+  POST   /attendance/checkout         — Employee checks out with GPS coordinates
+  GET    /attendance/today/:userId    — Today's attendance record for one user
+  GET    /attendance/history/:userId  — Paginated attendance history for one user
+  GET    /attendance/team             — Manager view: all employees' attendance today
+  DELETE /attendance/reset/today      — [DEV ONLY] Delete all of today's records for re-testing
 """
 
 from datetime import datetime, date, timezone
@@ -286,3 +287,47 @@ def get_team_attendance(
     )
 
     return records
+
+
+# ---------------------------------------------------------------------------
+# DELETE /attendance/reset/today  — DEV ONLY
+# ---------------------------------------------------------------------------
+
+@router.delete(
+    "/reset/today",
+    response_model=MessageResponse,
+    summary="[DEV ONLY] Reset today's attendance records",
+    description=(
+        "Deletes **all** attendance records for today's date. "
+        "Only available when `APP_ENV=development`. "
+        "Use this to re-test check-in and check-out without manually touching the database."
+    ),
+)
+def reset_today_attendance(db: Session = Depends(get_db)):
+    """
+    Delete all of today's attendance records so testers can re-run
+    check-in and check-out from scratch.
+
+    This endpoint is blocked in production (APP_ENV != development).
+    """
+    from app.config import settings
+
+    # Guard: only allow in development mode
+    if settings.APP_ENV != "development":
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="This endpoint is only available in development mode.",
+        )
+
+    today = today_utc()
+
+    deleted_count = (
+        db.query(Attendance)
+        .filter(Attendance.date == today)
+        .delete(synchronize_session=False)
+    )
+    db.commit()
+
+    return MessageResponse(
+        message=f"Deleted {deleted_count} attendance record(s) for {today}. Ready to test again!"
+    )

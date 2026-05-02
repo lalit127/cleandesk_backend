@@ -1,6 +1,7 @@
 # Attendance API — Backend (FastAPI + SQLite)
 
-Python FastAPI REST API for the Mini Attendance & GPS Check-In module.
+A REST API for GPS-based employee attendance check-in and check-out.  
+Built with **FastAPI** + **SQLite**. No Docker, no cloud setup required — runs locally in minutes.
 
 ---
 
@@ -11,107 +12,208 @@ Python FastAPI REST API for the Mini Attendance & GPS Check-In module.
 
 ---
 
-## Setup & Run
+## 1. First-Time Setup
+
+Run these commands **once** when setting up for the first time:
 
 ```bash
-# 1. Enter backend directory
+# Step 1: Go into the backend folder
 cd backend
 
-# 2. Create and activate virtual environment
+# Step 2: Create a virtual environment
 python -m venv venv
-source venv/bin/activate      # Windows: venv\Scripts\activate
 
-# 3. Install dependencies
+# Step 3: Activate it
+# On Windows:
+venv\Scripts\activate
+# On Mac/Linux:
+source venv/bin/activate
+
+# Step 4: Install all dependencies
 pip install -r requirements.txt
 
-# 4. Copy env file and adjust if needed
-cp .env.example .env
+# Step 5: Create your environment config file
+copy .env.example .env        # Windows
+# cp .env.example .env        # Mac/Linux
 
-# 5. Seed the database with demo users
+# Step 6: Seed the database with demo users (employees + managers)
 python seed.py
 
-# 6. Start the server
+# Step 7: Start the server
 uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
 ```
 
-API is now live at `http://localhost:8000`.  
-Interactive docs: `http://localhost:8000/docs`
+✅ Server is now running at: `http://localhost:8000`  
+📖 Interactive API docs: `http://localhost:8000/docs`
 
 ---
 
-## Changing the geofence for local testing
+## 2. Understanding the Geofence
 
-Edit `.env`:
+The API validates that the user is physically near the office before allowing check-in/check-out.
+
+### For Testing (default — works out of the box)
+
+Your `.env` file already has:
 
 ```env
-# Set a large radius so check-in works from anywhere
+APP_ENV=development
 GEOFENCE_RADIUS_METRES=10000
+```
 
-# Or change the office coordinates entirely
+> **In `development` mode, the geofence check is completely skipped.**  
+> You can check in from anywhere — your home, a cafe, anywhere. This is intentional for testing.
+
+### For Production (before real deployment)
+
+Update your `.env` with your actual office coordinates and switch the environment:
+
+```env
+APP_ENV=production
+
+# Your real office GPS coordinates
 OFFICE_LAT=23.0225
 OFFICE_LNG=72.5714
+
+# Recommended radius: 100–200 metres for a single office building
+GEOFENCE_RADIUS_METRES=200
+```
+
+> ⚠️ Only change `APP_ENV=production` when deploying for real use.  
+> In production, check-in will fail if the user is more than 200 m from the office.
+
+---
+
+## 3. How to Test Check-In and Check-Out
+
+### Step 1 — Get the list of seeded users
+
+Call this endpoint to see all demo users (you need a `user_id` to check in):
+
+```
+GET http://localhost:8000/users
+```
+
+You'll get a response like:
+
+```json
+[
+  { "id": "abc-123", "name": "Alice", "role": "employee" },
+  { "id": "def-456", "name": "Bob",   "role": "manager"  }
+]
+```
+
+Copy any `id` — you'll use it in the next steps.
+
+---
+
+### Step 2 — Check In
+
+```
+POST http://localhost:8000/attendance/checkin
+```
+
+**Request body:**
+```json
+{
+  "user_id": "abc-123",
+  "lat": 28.6139,
+  "lng": 77.2090
+}
+```
+
+> In `development` mode, the `lat` and `lng` values don't matter — any coordinates will work.
+
+**Success response (`200 OK`):**
+```json
+{
+  "message": "Check-in successful",
+  "checkin_time": "2026-05-02T07:30:00"
+}
 ```
 
 ---
 
-## API Endpoints
-
-| Method | Endpoint | Description |
-|--------|----------|-------------|
-| GET | `/users` | List all seeded users |
-| POST | `/attendance/checkin` | Check in with GPS |
-| POST | `/attendance/checkout` | Check out with GPS |
-| GET | `/attendance/today/{userId}` | Today's record for a user |
-| GET | `/attendance/history/{userId}` | Paginated history |
-| GET | `/attendance/team?manager_id=` | Team attendance (manager only) |
-
----
-
-## Folder structure
+### Step 3 — Check Out
 
 ```
-backend/
-├── app/
-│   ├── main.py         ← FastAPI app, CORS, router registration
-│   ├── config.py       ← Settings from environment variables
-│   ├── database.py     ← SQLAlchemy engine + session
-│   ├── models.py       ← ORM models (User, Attendance)
-│   ├── schemas.py      ← Pydantic request/response models
-│   ├── utils.py        ← Haversine formula + geofence validation
-│   └── routers/
-│       ├── users.py       ← GET /users
-│       └── attendance.py  ← All /attendance/* endpoints
-├── seed.py             ← Database seeder
-├── requirements.txt
-└── .env.example
+POST http://localhost:8000/attendance/checkout
+```
+
+**Request body:**
+```json
+{
+  "user_id": "abc-123",
+  "lat": 28.6139,
+  "lng": 77.2090
+}
+```
+
+**Success response (`200 OK`):**
+```json
+{
+  "message": "Check-out successful",
+  "checkout_time": "2026-05-02T17:00:00"
+}
 ```
 
 ---
 
-## Testing Attendance (Reset Records)
+### Step 4 — View Today's Record
 
-If you want to re-test check-in and check-out, you need to delete today's attendance records from the database first (since only **one record per user per day** is allowed).
-
-### View today's records
-
-```powershell
-.\venv\Scripts\python.exe -c "
-import sqlite3
-from datetime import date
-
-conn = sqlite3.connect('attendance.db')
-cursor = conn.cursor()
-today = date.today().isoformat()
-print(f'Today: {today}')
-cursor.execute('SELECT id, user_id, checkin_time, checkout_time, status FROM attendance WHERE date = ?', (today,))
-rows = cursor.fetchall()
-for row in rows:
-    print(row)
-conn.close()
-"
+```
+GET http://localhost:8000/attendance/today/{userId}
 ```
 
-### Delete today's records (reset for re-testing)
+Example: `GET http://localhost:8000/attendance/today/abc-123`
+
+---
+
+### Step 5 — View History
+
+```
+GET http://localhost:8000/attendance/history/{userId}
+```
+
+---
+
+### Step 6 — Manager: View Team Attendance
+
+```
+GET http://localhost:8000/attendance/team?manager_id=def-456
+```
+
+> Only works if the `manager_id` belongs to a user with `role: manager`.
+
+---
+
+## 4. Re-Testing (Reset Today's Records)
+
+The system only allows **one check-in per user per day**.  
+If you want to test again, just call the reset API — no terminal or database access needed.
+
+### Reset via API (easiest)
+
+```
+DELETE http://localhost:8000/attendance/reset/today
+```
+
+**Success response:**
+```json
+{
+  "message": "Deleted 2 attendance record(s) for 2026-05-02. Ready to test again!"
+}
+```
+
+> ⚠️ This endpoint only works when `APP_ENV=development` (your default setting).  
+> It will return **403 Forbidden** in production — so it's safe to leave in the code.
+
+You can also hit it directly in the browser docs:  
+👉 `http://localhost:8000/docs` → find **[DEV ONLY] Reset today's attendance records** → click **Try it out**
+
+---
+
+### Reset via terminal (alternative)
 
 ```powershell
 .\venv\Scripts\python.exe -c "
@@ -129,6 +231,52 @@ print(f'Deleted {deleted} record(s) for {today}. You can now test check-in and c
 "
 ```
 
-After running the delete command, you can check-in and check-out again from the app.
+✅ After either reset method, you can check in and check out fresh again.
 
 ---
+
+
+## 5. API Endpoints — Quick Reference
+
+| Method | Endpoint | Who can use | Description |
+|--------|----------|-------------|-------------|
+| GET | `/users` | Anyone | List all seeded users |
+| POST | `/attendance/checkin` | Employee | Check in with GPS |
+| POST | `/attendance/checkout` | Employee | Check out with GPS |
+| GET | `/attendance/today/{userId}` | Anyone | Today's record for a user |
+| GET | `/attendance/history/{userId}` | Anyone | Full attendance history |
+| GET | `/attendance/team?manager_id=` | Manager only | View team attendance |
+| DELETE | `/attendance/reset/today` | Dev only ⚠️ | Delete today's records for re-testing |
+
+---
+
+## 6. Production Checklist
+
+Before going live, make sure you've done all of these:
+
+- [ ] Set `APP_ENV=production` in `.env`
+- [ ] Set `OFFICE_LAT` and `OFFICE_LNG` to your real office coordinates
+- [ ] Set `GEOFENCE_RADIUS_METRES=200` (or appropriate for your building)
+- [ ] Replace SQLite with PostgreSQL for multi-user production use (`DATABASE_URL`)
+- [ ] Add authentication (JWT or API key) — currently the API is open to anyone
+
+---
+
+## 7. Folder Structure
+
+```
+backend/
+├── app/
+│   ├── main.py         ← FastAPI app, CORS, router registration
+│   ├── config.py       ← Settings loaded from .env
+│   ├── database.py     ← SQLAlchemy engine + session
+│   ├── models.py       ← ORM models (User, Attendance)
+│   ├── schemas.py      ← Pydantic request/response models
+│   ├── utils.py        ← Haversine formula + geofence validation
+│   └── routers/
+│       ├── users.py       ← GET /users
+│       └── attendance.py  ← All /attendance/* endpoints
+├── seed.py             ← Creates demo users in the database
+├── requirements.txt    ← Python dependencies
+└── .env.example        ← Template for your .env file
+```
