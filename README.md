@@ -88,10 +88,47 @@ backend/
 
 ---
 
-## Known limitations / what I'd do with more time
+## Testing Attendance (Reset Records)
 
-- Switch to PostgreSQL + Alembic migrations for production
-- Add JWT authentication instead of the demo user-picker flow
-- Add rate limiting on check-in/out endpoints
-- Containerise with Docker Compose (API + DB)
-- Add proper logging middleware
+If you want to re-test check-in and check-out, you need to delete today's attendance records from the database first (since only **one record per user per day** is allowed).
+
+### View today's records
+
+```powershell
+.\venv\Scripts\python.exe -c "
+import sqlite3
+from datetime import date
+
+conn = sqlite3.connect('attendance.db')
+cursor = conn.cursor()
+today = date.today().isoformat()
+print(f'Today: {today}')
+cursor.execute('SELECT id, user_id, checkin_time, checkout_time, status FROM attendance WHERE date = ?', (today,))
+rows = cursor.fetchall()
+for row in rows:
+    print(row)
+conn.close()
+"
+```
+
+### Delete today's records (reset for re-testing)
+
+```powershell
+.\venv\Scripts\python.exe -c "
+import sqlite3
+from datetime import date
+
+conn = sqlite3.connect('attendance.db')
+cursor = conn.cursor()
+today = date.today().isoformat()
+cursor.execute('DELETE FROM attendance WHERE date = ?', (today,))
+deleted = cursor.rowcount
+conn.commit()
+conn.close()
+print(f'Deleted {deleted} record(s) for {today}. You can now test check-in and check-out again!')
+"
+```
+
+After running the delete command, you can check-in and check-out again from the app.
+
+---
